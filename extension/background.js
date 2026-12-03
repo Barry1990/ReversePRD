@@ -54,7 +54,11 @@ chrome.runtime.onConnect.addListener(port => {
   });
 });
 
-chrome.runtime.onMessage.addListener((message, sender) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.kind === "wake") {
+    sendResponse({ ok: true });
+    return;
+  }
   if (message.kind !== "page-evidence" || sender.frameId !== 0) return;
   const binding = receivers.get(sender.tab?.id);
   if (!binding || message.token !== binding.token || !withinScope(sender.url, binding.scope)) return;

@@ -1,5 +1,5 @@
 import { cleanText, createMask, networkEvidence, pageEvidence, permissionPattern, site } from "./core.js";
-import { append, getAll, put } from "./db.js";
+import { append, getAll, put, removeProject, removeSession } from "./db.js";
 import { fetchModels, generateBusinessPrd, normalizeBaseUrl } from "./llm.js";
 import { bundle, csv, markdown, stepLabel, summarize } from "./report.js";
 
@@ -47,6 +47,8 @@ function syncControls() {
   $("stop").disabled = !active || busy;
   $("mark").disabled = active?.status !== "recording" || busy;
   for (const id of actionIds) $(id).disabled = !view;
+  $("delete-session").disabled = !!active || !view || busy;
+  $("delete-project").disabled = !!active || !project || busy;
 }
 
 function run(operation) {
@@ -119,9 +121,12 @@ async function start() {
   if (scope.startsWith("file:") && !await chrome.extension.isAllowedFileSchemeAccess()) {
     return notice("请在 chrome://extensions 的 ReversePRD 详情中开启「允许访问文件网址」，然后重试。");
   }
-  if (!port) connect();
-  const current = await rpc("target");
+  const current = await chrome.tabs.get(tabId);
   if (!current.url || site(current.url) !== scope) throw Error("当前标签页和填写的页面地址不匹配，请打开对应页面后开始。");
+  if (!port) {
+    await chrome.runtime.sendMessage({ kind: "wake" }).catch(() => {});
+    connect();
+  }
   if (!project) {
     project = { id: sid("P-"), name, secret: sid("mask-") };
     await put("projects", project);
@@ -169,13 +174,15 @@ function connect() {
   return connection;
 }
 
-function rpc(kind, args = {}) {
+async function rpc(kind, args = {}) {
+  if (!port) await chrome.runtime.sendMessage({ kind: "wake" }).catch(() => {});
   const connection = port || connect();
   const id = sid("rpc-");
   return new Promise((resolve, reject) => {
     function close() {
       clearTimeout(timeout);
       connection.onMessage.removeListener(reply);
+      connection.onDisconnect.removeListener(dropped);
     }
     function reply(message) {
       if (message.kind !== "reply" || message.id !== id) return;
@@ -183,10 +190,21 @@ function rpc(kind, args = {}) {
       if (message.error) reject(Error(message.error));
       else resolve(message);
     }
-    const timeout = setTimeout(() => { close(); reject(Error("浏览器连接超时。")); }, 3000);
+    function dropped() {
+      close();
+      if (port === connection) port = null;
+      reject(Error("与扩展后台连接已断开，请重试或重新打开开发者工具。"));
+    }
+    const timeout = setTimeout(() => {
+      close();
+      if (port === connection) port = null;
+      try { connection.disconnect(); } catch {}
+      reject(Error("浏览器连接超时，请重新打开开发者工具（F12）后再试。"));
+    }, 8000);
     connection.onMessage.addListener(reply);
+    connection.onDisconnect.addListener(dropped);
     try { connection.postMessage({ ...args, kind, id, tabId }); }
-    catch (error) { close(); reject(error); }
+    catch (error) { close(); if (port === connection) port = null; reject(error); }
   });
 }
 
@@ -511,6 +529,26 @@ $("note-form").onsubmit = safe(async event => {
   await refresh();
 });
 for (const format of ["prd", "csv", "json"]) $(format).onclick = safe(() => exportData(format));
+$("delete-session").onclick = safe(run(async () => {
+  if (!view || active) return;
+  if (!confirm(`确定删除录制场景「${view.module} · ${view.scenario}」及其所有证据？此操作不可恢复。`)) return;
+  await removeSession(view.id);
+  sessionId = undefined;
+  selectedStep = "";
+  await refresh();
+  notice("已删除录制场景。");
+}));
+$("delete-project").onclick = safe(run(async () => {
+  if (!project || active) return;
+  if (!confirm(`确定删除项目「${project.name}」及其下所有录制场景？此操作不可恢复。`)) return;
+  await removeProject(project.id);
+  project = undefined;
+  sessionId = undefined;
+  selectedStep = "";
+  $("project-name").value = "";
+  await loadProjects();
+  notice("已删除项目。");
+}));
 $("llm-url").onchange = saveLlmConfig;
 $("llm-key").onchange = saveLlmConfig;
 $("llm-model").onchange = saveLlmConfig;
