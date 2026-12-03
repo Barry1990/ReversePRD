@@ -1,7 +1,7 @@
 import { cleanText, createMask, networkEvidence, pageEvidence, permissionPattern, site } from "./core.js";
 import { append, getAll, put } from "./db.js";
 import { fetchModels, generateBusinessPrd, normalizeBaseUrl } from "./llm.js";
-import { bundle, csv, markdown, stepLabel, summarize, validateAnalysis } from "./report.js";
+import { bundle, csv, markdown, stepLabel, summarize } from "./report.js";
 
 const $ = id => document.getElementById(id);
 const tabId = chrome.devtools.inspectedWindow.tabId;
@@ -20,7 +20,6 @@ let view;
 let refreshTimer;
 let refreshVersion = 0;
 let pending = new Set();
-let outbound;
 let generatedPrd = "";
 let busy = false;
 
@@ -36,7 +35,7 @@ const fail = error => notice(cleanText(error?.message || String(error)));
 const safe = fn => (...args) => Promise.resolve(fn(...args)).catch(fail);
 const stamp = () => Date.now();
 const sid = prefix => prefix + crypto.randomUUID();
-const actionIds = ["prd", "csv", "json", "preview", "import", "send", "note-save", "llm-generate"];
+const actionIds = ["prd", "csv", "json", "note-save", "llm-generate"];
 
 function syncControls() {
   $("status").textContent = active ? statuses[active.status] : busy ? "处理中" : "待开始";
@@ -413,46 +412,7 @@ async function exportData(format) {
   const data = await projectData();
   if (format === "json") return download("reverseprd-evidence.json", JSON.stringify(data, null, 2), "application/json");
   if (format === "csv") return download("reverseprd-fields.csv", csv(data.fields), "text/csv");
-  const stored = (await getAll("projects")).find(item => item.id === data.project.id);
-  const analysis = stored?.analysis ? validateAnalysis({ conclusions: stored.analysis }, data) : [];
-  download("reverseprd-report.md", markdown(data, analysis), "text/markdown");
-}
-
-async function saveAnalysis(response, data) {
-  const conclusions = validateAnalysis(response, data);
-  const record = (await getAll("projects")).find(item => item.id === data.project.id);
-  await put("projects", { ...record, analysis: conclusions, analyzed: stamp() });
-  $("analysis-status").textContent = "已保存 " + conclusions.length + " 条分析，导出的 PRD 将包含结论及证据。";
-}
-
-async function preview(endpoint) {
-  const data = await projectData();
-  const serialized = JSON.stringify(data, null, 2);
-  outbound = endpoint ? { endpoint, serialized, data } : undefined;
-  $("destination").textContent = endpoint ? "接收方 " + endpoint + " · " + data.sessions.length + " 个场景。确认后才发送下方证据。" : "本地预览 · " + data.sessions.length + " 个场景。";
-  $("preview-content").textContent = serialized;
-  $("confirm-send").hidden = !endpoint;
-  $("preview-dialog").showModal();
-}
-
-async function confirmSend() {
-  if (!outbound) return;
-  const request = outbound;
-  const origin = site(request.endpoint);
-  if (!await ensureOrigins([permissionPattern(origin)])) return notice("分析服务授权已取消，请在扩展管理中确认站点访问权限。");
-  $("preview-dialog").close();
-  $("analysis-status").textContent = "分析处理中…";
-  try {
-    const response = await fetch(request.endpoint, {
-      method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", redirect: "error",
-      signal: AbortSignal.timeout(60000), body: request.serialized
-    });
-    if (!response.ok) throw Error("分析服务返回 HTTP " + response.status);
-    await saveAnalysis(await response.json(), request.data);
-  } catch (error) {
-    $("analysis-status").textContent = "分析未完成。可继续导出本地证据。";
-    throw error;
-  }
+  download("reverseprd-report.md", markdown(data), "text/markdown");
 }
 
 const LLM_CONFIG_KEY = "reverseprd.llm";
@@ -495,7 +455,7 @@ async function handleFetchModels() {
     saveLlmConfig();
     setLlmStatus("已获取 " + models.length + " 个模型。");
   } catch (error) {
-    setLlmStatus("获取模型失败。");
+    setLlmStatus("获取模型失败：" + cleanText(error?.message || String(error)));
     throw error;
   }
 }
@@ -523,7 +483,7 @@ async function handleGeneratePrd() {
     $("llm-dialog").showModal();
     setLlmStatus("业务 PRD 已生成，可预览、复制或下载。");
   } catch (error) {
-    setLlmStatus("生成未完成，请检查模型服务或网络。");
+    setLlmStatus("生成未完成：" + cleanText(error?.message || String(error)));
     throw error;
   }
 }
@@ -551,14 +511,6 @@ $("note-form").onsubmit = safe(async event => {
   await refresh();
 });
 for (const format of ["prd", "csv", "json"]) $(format).onclick = safe(() => exportData(format));
-$("preview").onclick = safe(() => preview());
-$("send").onclick = safe(() => {
-  const url = new URL($("endpoint").value.trim());
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) throw Error("分析服务使用 HTTPS，本机服务可用 HTTP。");
-  if (url.username || url.password || url.hash || url.search) throw Error("分析地址不能包含账号、查询参数或片段。");
-  return preview(url.href);
-});
-$("confirm-send").onclick = safe(run(confirmSend));
 $("llm-url").onchange = saveLlmConfig;
 $("llm-key").onchange = saveLlmConfig;
 $("llm-model").onchange = saveLlmConfig;
@@ -572,15 +524,6 @@ $("llm-copy").onclick = safe(async () => {
 $("llm-download").onclick = safe(() => {
   if (!generatedPrd) return;
   download("reverseprd-business-prd.md", generatedPrd, "text/markdown");
-});
-$("import").onclick = () => $("analysis-file").click();
-$("analysis-file").onchange = safe(async () => {
-  const file = $("analysis-file").files[0];
-  $("analysis-file").value = "";
-  if (!file) return;
-  if (file.size > 1024 * 1024) throw Error("分析结果最大为 1 MiB。");
-  const data = await projectData();
-  await saveAnalysis(JSON.parse(await file.text()), data);
 });
 chrome.devtools.network.onNavigated.addListener(safe(navigate));
 chrome.devtools.network.onRequestFinished.addListener(onRequest);

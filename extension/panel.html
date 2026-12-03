@@ -42,13 +42,7 @@
 </div>
 <p id="llm-status" class="start"><span>基于当前项目的 PRD.md 与字段.csv 生成最终业务 PRD。</span></p>
 </section>
-<section aria-labelledby="analysis-title">
-<div class="heading"><h2 id="analysis-title">项目分析</h2><div class="actions"><button id="preview" disabled>预览脱敏证据</button><button id="import" disabled>导入分析 JSON</button><input id="analysis-file" type="file" accept=".json,application/json" hidden></div></div>
-<div class="grid"><label class="wide">分析服务地址（可选）<input id="endpoint" placeholder="https://analysis.example.com/reverseprd"></label></div>
-<div class="actions start"><button id="send" disabled>预览并确认发送</button><span id="analysis-status">可先导出证据，交给所选 AI 生成分析。</span></div>
-</section>
 </main>
-<dialog id="preview-dialog"><form method="dialog" class="heading"><h2>脱敏证据预览</h2><button>关闭</button></form><p id="destination"></p><pre id="preview-content"></pre><button id="confirm-send" class="primary" hidden>确认发送</button></dialog>
 <dialog id="llm-dialog"><form method="dialog" class="heading"><h2>最终业务 PRD 预览</h2><div class="actions"><button id="llm-copy" type="button">复制内容</button><button id="llm-download" class="primary" type="button">下载 Markdown</button><button>关闭</button></div></form><pre id="llm-content"></pre></dialog>
 </body>
 </html>
