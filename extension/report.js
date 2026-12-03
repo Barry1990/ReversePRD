@@ -45,7 +45,7 @@ function fieldRows(session) {
   for (const request of session.requests.filter(item => !item.background)) {
     for (const [source, body] of [["请求", request.request], ["响应", request.response]]) {
       for (const [path, types] of paths(body)) add({
-        source, label: "", path, area: request.method + " " + request.url.path,
+        source, label: "", path, area: request.method + " " + (request.routeTemplate || request.url.path),
         type: Array.from(types).join(" / "), visibility: source === "响应" && !domNames.has(path.split(".").at(-1)) ? "未按字段名匹配 DOM" : ""
       }, request.id);
     }

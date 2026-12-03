@@ -5,7 +5,8 @@ const SYSTEM_PROMPT = `你是一名资深 B 端产品经理，擅长通过系统
 
 撰写要求：
 - 事实为本：严格依据输入材料还原业务逻辑，严禁凭空编造未出现的字段、接口、状态或规则。
-- 证据可追溯：关键结论、交互规则和异常处理后尽量保留原始证据编号（如 \`E2\`、\`E14\`）。
+- 字段语义对齐与中文释义：主动将页面表单标签、表头中文名与接口英文变量做对应；对于标注为「未按字段名匹配 DOM」或仅在接口中出现的英文变量（如 \`cargoWeight\`、\`expectedVehicleLength\`），必须结合业务上下文和英文命名给出准确的中文业务含义并标明「[语义推断]」，避免只列裸英文变量。\`code\`、\`msg\`、\`pageNum\`、\`pageSize\` 等通用框架/分页字段可合并简述，重点突出核心业务字段。
+- 证据可追溯：关键结论、交互规则和异常处理后尽量保留原始证据编号（如 \`E2\`、\`E14\` 或 \`N-...\`）。
 - 明确待确认项：材料中无法确定的规则（如数据持久化、边界值、权限角色、并发控制、关系基数等）必须标注「[待确认]」并给出具体核对方式。
 - 语言专业精炼，使用标准 Markdown 排版，可直接用于研发与测试评审。
 
@@ -51,21 +52,73 @@ export function parseModels(payload) {
   return [...new Set(names.map(name => name.trim()))];
 }
 
+const NOISE_FIELD_RE = /(?:^|\.)(code|msg|pageNum|pageSize|size|startRow|endRow|pages|prePage|nextPage|isFirstPage|isLastPage|hasPreviousPage|hasNextPage|navigatePages|navigatepageNums\[\*\]|navigateFirstPage|navigateLastPage|creator|creatorId|creatorType|createTime|modifier|modifierId|modifierType|modifyTime|delFlag|sysOperator)$/i;
+
+function parseCsvLine(line) {
+  const cells = [];
+  let current = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"' && inQuotes && line[i + 1] === '"') { current += '"'; i++; }
+    else if (ch === '"') inQuotes = !inQuotes;
+    else if (ch === "," && !inQuotes) { cells.push(current); current = ""; }
+    else current += ch;
+  }
+  cells.push(current);
+  return cells;
+}
+
+export function compactContext(reportMarkdown, fieldsCsv) {
+  const cleanMd = String(reportMarkdown || "")
+    .replace(/\s*·\s*(?:`[NE]-[^`]+`(?:、`[NE]-[^`]+`)*)/g, "")
+    .replace(/`[NE]-[a-f0-9-]{8,}`(?:、`[NE]-[a-f0-9-]{8,}`)*/gi, "")
+    .replace(/未按字段名匹配 DOM/g, "待映射")
+    .split(/\r?\n/)
+    .filter(line => {
+      if (!line.startsWith("|")) return true;
+      const cells = line.split("|").map(s => s.trim());
+      const fieldCell = cells[3] || "";
+      return !NOISE_FIELD_RE.test(fieldCell.replace(/^\$\./, ""));
+    })
+    .join("\n")
+    .trim();
+
+  const csvLines = String(fieldsCsv || "").replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean);
+  const seenFields = new Set();
+  const compactCsv = [];
+  for (let i = 0; i < csvLines.length; i++) {
+    const line = csvLines[i];
+    if (i === 0) {
+      compactCsv.push("module,source,label,path,area,types,visibility,required,unit");
+      continue;
+    }
+    const [mod, , src, label, path, area, types, vis, req, unit] = parseCsvLine(line);
+    if (!path || NOISE_FIELD_RE.test(path.replace(/^\$\./, ""))) continue;
+    const key = [src, label, path].join("|");
+    if (seenFields.has(key)) continue;
+    seenFields.add(key);
+    compactCsv.push([mod, src, label, path, area, types, vis === "未按字段名匹配 DOM" ? "待映射" : vis, req, unit].join(","));
+  }
+  return { cleanMd, compactCsv: compactCsv.join("\n") };
+}
+
 export function buildPrdMessages(projectName, reportMarkdown, fieldsCsv) {
+  const { cleanMd, compactCsv } = compactContext(reportMarkdown, fieldsCsv);
   const userContent = [
     `项目名称：${projectName || "未命名项目"}`,
     "",
-    "以下是录制生成的原始证据摘要（PRD.md）：",
+    "以下是去噪后的录制摘要（已省略分页/审计等通用样板字段）：",
     "```markdown",
-    String(reportMarkdown || "").trim(),
+    cleanMd,
     "```",
     "",
-    "以下是合并后的字段字典（字段.csv）：",
+    "以下是去重后的字段清单：",
     "```csv",
-    String(fieldsCsv || "").trim(),
+    compactCsv,
     "```",
     "",
-    "请根据以上两份文件生成完整的业务 PRD 文档。"
+    "请严格依据以上材料，生成业务 PRD。特别注意：第 4 节「字段规范字典」必须把每个核心英文变量（如 cargoWeight、orderNumber 等）给出准确的中文业务名称与说明，并与页面表头/标签（如有）对应起来。"
   ].join("\n");
   return [
     { role: "system", content: SYSTEM_PROMPT },

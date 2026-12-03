@@ -12,11 +12,19 @@
   let observer;
   let stableUntil;
 
+  function formItemLabel(element) {
+    const item = element.closest(".el-form-item, .ant-form-item, .n-form-item, .arco-form-item");
+    const labelEl = item?.querySelector(".el-form-item__label, .ant-form-item-label label, .ant-form-item-label, .n-form-item-label, .arco-form-item-label, label");
+    return (labelEl?.textContent || "").replace(/^\s*\*+|\s*[:：]\s*$/g, "").trim();
+  }
+
   function label(element) {
     if (!element) return "";
     const referenced = (element.getAttribute("aria-labelledby") || "").split(/\s+/).map(id => document.getElementById(id)?.textContent).filter(Boolean).join(" ");
+    const isField = element.matches(fields);
     return (element.getAttribute("aria-label") || referenced || Array.from(element.labels || [], item => item.textContent).join(" ") ||
-      element.getAttribute("title") || (element.matches(fields) ? "" : element.textContent) || element.getAttribute("name") || element.id || element.tagName).trim().slice(0, 120);
+      (isField ? formItemLabel(element) : "") || element.getAttribute("title") || (isField ? "" : element.textContent) ||
+      element.getAttribute("placeholder") || element.getAttribute("name") || element.id || element.tagName).trim().slice(0, 120);
   }
 
   function selector(element) {
@@ -43,9 +51,9 @@
     const area = element.closest("form, fieldset, [role=dialog], dialog, aside, section, table, [role=grid], [role=search]");
     return {
       kind, name, label: text, type, selector: selector(element),
-      area: area ? label(area.querySelector("legend,h1,h2,h3,caption")) || area.getAttribute("aria-label") || selector(area) : "",
+      area: area ? label(area.querySelector("legend,h1,h2,h3,caption,.el-dialog__title,.ant-modal-title")) || area.getAttribute("aria-label") || selector(area) : "",
       visible: visible(element), disabled: element.matches(":disabled,[aria-disabled=true]"),
-      required: element.matches("[required],[aria-required=true]"),
+      required: element.matches("[required],[aria-required=true]") || !!element.closest(".el-form-item.is-required") || !!element.closest(".ant-form-item")?.querySelector(".ant-form-item-required"),
       readonly: element.matches("[readonly],[aria-readonly=true]"),
       placeholder: element.getAttribute("placeholder") || "",
       invalid: element.matches("[aria-invalid=true]") || (element.validity?.valid === false && !!element.value),
@@ -59,7 +67,7 @@
     const inputs = Array.from(document.querySelectorAll(fields)).slice(0, 220).map(el => describe(el, "field")).filter(Boolean);
     const tables = Array.from(document.querySelectorAll("table,[role=grid],[role=table]")).slice(0, 20).map(table => ({
       selector: selector(table), label: label(table.querySelector("caption")) || table.getAttribute("aria-label") || "",
-      columns: Array.from(table.querySelectorAll("thead th,[role=columnheader]")).slice(0, 64).map(el => describe(el, "column")).filter(Boolean),
+      columns: Array.from(table.querySelectorAll("thead th,[role=columnheader],.vxe-header--column .vxe-cell--title")).slice(0, 64).map(el => describe(el, "column")).filter(col => col && col.label),
       rowCount: table.querySelectorAll("tbody tr,[role=row]").length,
       sample: Array.from(table.querySelectorAll("tbody tr")).slice(0, 3).map(row => Array.from(row.cells).slice(0, 64).map(cell => {
         const value = cell.textContent.trim();

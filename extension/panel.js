@@ -232,9 +232,9 @@ async function beginWindow(since = stamp()) {
   try {
     await rpc("attach", { scope: session.scope, token });
     if (epoch !== expected) return;
-  } catch {
+  } catch (error) {
     if (epoch !== expected) return;
-    await append(session.id, { kind: "notice", text: "当前页面快照未能接入。页面加载完成后可以重新标记或恢复录制。" });
+    await append(session.id, { kind: "notice", text: "当前页面快照未能接入（" + cleanText(error?.message || "连接失败") + "）。页面加载完成后可点「标记快照」补采。" });
     queueRefresh();
   }
 }
