@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "ReversePRD",
+  "version": "0.1.0",
+  "description": "录制已授权页面的操作、字段和接口，生成可追溯的业务文档。",
+  "devtools_page": "devtools.html",
+  "background": {"service_worker": "background.js", "type": "module"},
+  "permissions": ["scripting"],
+  "host_permissions": ["<all_urls>"]
+}

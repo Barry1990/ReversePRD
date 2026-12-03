@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TMS 订单演示</title>
+<style>
+body{font:15px/1.6 system-ui,sans-serif;max-width:860px;margin:36px auto;padding:0 18px;color:#182739}
+table{width:100%;border-collapse:collapse;margin:20px 0}td,th{border-bottom:1px solid #d5dfe9;padding:8px;text-align:left}
+label{display:inline-grid;gap:4px;margin:5px 8px 5px 0}dialog{max-width:500px;border:1px solid #cad7e4;border-radius:10px}
+button,input,select{font:inherit;padding:4px 8px}p[role=alert]{color:#a12c34}
+</style>
+<nav aria-label="面包屑"><a href="#/orders">运输管理</a> / 订单列表</nav>
+<h1>订单列表</h1>
+<form id="filters" role="search" aria-label="订单筛选"><label>订单号或客户<input name="keyword"></label><button>查询</button></form>
+<button id="new-order">新增订单</button>
+<table><caption>订单明细</caption>
+<thead><tr><th>订单号</th><th>客户</th><th>货量（吨）</th><th>状态</th><th hidden>内部编号</th><th>操作</th></tr></thead><tbody></tbody></table>
+<div id="pagination"><button id="previous">上一页</button> <span id="page"></span> <button id="next">下一页</button></div>
+<p role="status" id="status"></p>
+<dialog id="order-modal" aria-label="新增订单">
+<form id="order-form" novalidate>
+<h2>新增订单</h2>
+<label>客户<select name="customerId" required></select></label>
+<label>货物名称<input name="cargoName" required></label>
+<label>货量（吨）<input name="cargoWeight" type="number" min="1" value="30" required></label>
+<label>运输方式<select name="transportMode"><option value="SELF">自营</option><option value="OUTSOURCE">外包</option></select></label>
+<label id="carrier" hidden>承运商<input name="carrier"></label>
+<p id="error" role="alert"></p>
+<button type="submit">保存订单</button> <button id="cancel" type="button">取消</button>
+</form></dialog>
+<dialog id="dispatch-modal" aria-label="确认派车">
+<form id="dispatch-form">
+<h2>确认派车</h2>
+<input type="hidden" name="orderId">
+<label>车牌备注<input name="vehicleRemark" placeholder="测试车辆"></label>
+<button>确认派车</button> <button id="cancel-dispatch" type="button">取消</button>
+</form></dialog>
+<script>
+const byId = id => document.getElementById(id);
+const prototype = location.protocol === "file:" || new URLSearchParams(location.search).has("prototype");
+const sample = [{ id: 101, orderNo: "SO202612030001", customerId: 201, customerName: "测试客户 A", cargoWeight: 30, status: "READY" }];
+const customerSample = [{ id: 201, name: "测试客户 A" }];
+let page = 1;
+let query = "";
+const orders = byId("order-form");
+const dispatch = byId("dispatch-form");
+
+async function api(path, payload) {
+  if (prototype) {
+    if (path === "/api/customers/options") return { code: 0, data: customerSample };
+    if (path === "/api/orders" && payload) {
+      if (payload.cargoWeight > 100) return { code: 42201, message: "单笔货量不能超过 100 吨。" };
+      const id = sample.length + 101;
+      sample.push({ ...payload, id, orderNo: "SO202612030" + id, customerName: "测试客户 A", status: "READY" });
+      return { code: 0, data: { id } };
+    }
+    if (path === "/api/dispatches") {
+      sample.find(item => item.id === payload.orderId).status = "DISPATCHED";
+      return { code: 0 };
+    }
+    return { code: 0, data: { records: sample.filter(item => !query || item.orderNo.includes(query)), total: sample.length } };
+  }
+  const options = payload && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) };
+  return fetch(path, options).then(response => response.json());
+}
+
+async function load() {
+  const { data } = await api("/api/orders?keyword=" + encodeURIComponent(query) + "&page=" + page);
+  const table = document.querySelector("tbody");
+  table.replaceChildren();
+  for (const item of data.records) {
+    const row = table.insertRow();
+    for (const value of [item.orderNo, item.customerName, item.cargoWeight, item.status]) row.insertCell().textContent = value;
+    const hidden = row.insertCell();
+    hidden.hidden = true;
+    hidden.textContent = item.id;
+    const button = document.createElement("button");
+    button.textContent = "派车";
+    button.disabled = item.status === "DISPATCHED";
+    button.onclick = () => {
+      dispatch.elements.orderId.value = item.id;
+      byId("dispatch-modal").showModal();
+    };
+    row.insertCell().append(button);
+  }
+  byId("page").textContent = "第 " + page + " 页 · 共 " + data.total + " 条";
+  byId("previous").disabled = page <= 1;
+  byId("next").disabled = page * 5 >= data.total;
+}
+
+byId("filters").onsubmit = event => { event.preventDefault(); query = event.target.elements.keyword.value.trim(); page = 1; void load(); };
+byId("previous").onclick = () => { page--; void load(); };
+byId("next").onclick = () => { page++; void load(); };
+byId("cancel").onclick = () => byId("order-modal").close();
+byId("cancel-dispatch").onclick = () => byId("dispatch-modal").close();
+orders.elements.transportMode.onchange = event => { byId("carrier").hidden = event.target.value !== "OUTSOURCE"; };
+byId("new-order").onclick = async () => {
+  orders.reset();
+  byId("carrier").hidden = true;
+  byId("error").textContent = "";
+  const result = await api("/api/customers/options");
+  orders.elements.customerId.replaceChildren(new Option("请选择客户", ""), ...result.data.map(item => new Option(item.name, item.id)));
+  byId("order-modal").showModal();
+};
+orders.onsubmit = async event => {
+  event.preventDefault();
+  const values = Object.fromEntries(new FormData(orders));
+  if (!values.customerId || !values.cargoName || Number(values.cargoWeight) < 1) {
+    byId("error").textContent = "请填写客户、货物及大于 0 的货量。";
+    return;
+  }
+  const result = await api("/api/orders", { ...values, customerId: Number(values.customerId), cargoWeight: Number(values.cargoWeight) });
+  if (result.code) { byId("error").textContent = result.message; return; }
+  byId("order-modal").close();
+  byId("status").textContent = "订单保存成功";
+  void load();
+};
+dispatch.onsubmit = async event => {
+  event.preventDefault();
+  await api("/api/dispatches", { orderId: Number(dispatch.elements.orderId.value) });
+  byId("dispatch-modal").close();
+  byId("status").textContent = "派车完成";
+  void load();
+};
+if (!prototype) setInterval(() => { void api("/api/heartbeat"); }, 15000);
+void load();
+</script>
+</html>

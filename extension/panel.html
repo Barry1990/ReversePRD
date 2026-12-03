@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReversePRD</title>
+<link rel="stylesheet" href="panel.css">
+<script type="module" src="panel.js"></script>
+</head>
+<body>
+<header><div><h1>ReversePRD</h1><p>录制业务流程，保留每条结论的来源。</p></div><span id="status" role="status">待开始</span></header>
+<main>
+<section aria-labelledby="record-title">
+<div class="heading"><h2 id="record-title">录制</h2><div class="actions"><button id="mark" disabled>标记快照</button><button id="pause" disabled>暂停</button><button id="stop" disabled>结束</button></div></div>
+<form id="setup">
+<div class="grid">
+<label>项目<select id="project"><option value="">新建项目</option></select></label>
+<label id="project-name-label">项目名<input id="project-name" maxlength="80" placeholder="TMS 重建"></label>
+<label>模块<input id="module" maxlength="80" required placeholder="订单管理"></label>
+<label>场景<input id="scenario" maxlength="80" required placeholder="新增订单"></label>
+<label>录制模式<select id="mode"><option value="system">业务系统</option><option value="prototype">静态原型</option></select></label>
+<label class="wide">页面地址<input id="scope" required placeholder="https://tms.example.com"></label>
+<label class="wide">额外接口源（可选，一行一个地址）<textarea id="api-scopes" rows="2" placeholder="https://api.example.com"></textarea></label>
+</div>
+<div class="actions start"><button class="primary" id="start" type="submit">授权并开始</button><span>打开面板后开始录制，由用户手动操作页面。</span></div>
+</form>
+<p id="notice" role="status"></p>
+</section>
+<section aria-labelledby="review-title">
+<div class="heading"><h2 id="review-title">证据工作台</h2><div class="actions"><button id="prd" disabled>PRD.md</button><button id="csv" disabled>字段.csv</button><button id="json" disabled>证据.json</button></div></div>
+<div class="grid"><label>录制场景<select id="history"><option>暂无录制</option></select></label><label>搜索<input id="filter" type="search" placeholder="模块、步骤、接口、字段"></label></div>
+<div id="stats"></div>
+<form class="note" id="note-form"><input id="note" placeholder="补充业务规则或字段映射" maxlength="500" aria-label="业务备注"><button id="note-save" disabled>保存备注</button></form>
+<div class="workbench"><nav id="timeline" aria-label="录制步骤"></nav><article id="evidence"><p>开始录制或打开历史场景。</p></article></div>
+</section>
+<section aria-labelledby="llm-title">
+<div class="heading"><h2 id="llm-title">AI 生成业务 PRD</h2><div class="actions"><button id="llm-fetch" type="button">获取模型</button><button id="llm-generate" class="primary" type="button" disabled>生成业务 PRD</button></div></div>
+<div class="grid">
+<label class="wide">大模型地址（OpenAI 兼容）<input id="llm-url" placeholder="http://192.168.1.10:11434/v1"></label>
+<label>API Key（可选）<input id="llm-key" type="password" placeholder="留空表示无鉴权"></label>
+<label>模型<select id="llm-model"><option value="">请先获取模型</option></select></label>
+</div>
+<p id="llm-status" class="start"><span>基于当前项目的 PRD.md 与字段.csv 生成最终业务 PRD。</span></p>
+</section>
+<section aria-labelledby="analysis-title">
+<div class="heading"><h2 id="analysis-title">项目分析</h2><div class="actions"><button id="preview" disabled>预览脱敏证据</button><button id="import" disabled>导入分析 JSON</button><input id="analysis-file" type="file" accept=".json,application/json" hidden></div></div>
+<div class="grid"><label class="wide">分析服务地址（可选）<input id="endpoint" placeholder="https://analysis.example.com/reverseprd"></label></div>
+<div class="actions start"><button id="send" disabled>预览并确认发送</button><span id="analysis-status">可先导出证据，交给所选 AI 生成分析。</span></div>
+</section>
+</main>
+<dialog id="preview-dialog"><form method="dialog" class="heading"><h2>脱敏证据预览</h2><button>关闭</button></form><p id="destination"></p><pre id="preview-content"></pre><button id="confirm-send" class="primary" hidden>确认发送</button></dialog>
+<dialog id="llm-dialog"><form method="dialog" class="heading"><h2>最终业务 PRD 预览</h2><div class="actions"><button id="llm-copy" type="button">复制内容</button><button id="llm-download" class="primary" type="button">下载 Markdown</button><button>关闭</button></div></form><pre id="llm-content"></pre></dialog>
+</body>
+</html>
